@@ -622,6 +622,25 @@ assert.ok(thiDua.includes("'2026-12'"), 'ThiDua: xin tai lazy them thang 2026-12
 assert.ok(thiDua.includes('số chính thức là bảng công ty ở trên'), 'ThiDua: khoi tam tinh phai ghi ro so chinh thuc la bang cong ty')
 console.log('Thi Dua 25/11 (tam tinh): 00211 + 00210 co khoi Tam tinh tu Daily (raceProvisional), chinh thuc van bang cong ty')
 
+// ── Dot 30/11/2026 (Lan yeu cau): them TLDTPTT cua tung TVV vao
+// MOI danh sach nguoi o tab Thi Dua, cho ca 3 chuong trinh. Khoa:
+// ThiDua tra tldtptt tu agents cua snapshot moi nhat (T12 -> T11
+// -> T10) qua tldtByMsdl, render 'TLDTPTT' qua tldtSuffix o ca 3
+// the (Kickoff ca dat + sap dat; 00211/00210 ca bang cong ty +
+// khoi tam tinh), va rieng Kickoff to do duoi nguong 75%. ──
+console.log('\n=== Thi Dua: TLDTPTT tren moi danh sach nguoi (30/11) ===')
+assert.ok(thiDua.includes('tldtByMsdl'), 'ThiDua: phai co tra cuu tldtByMsdl (msdl -> TLDTPTT)')
+assert.ok(thiDua.includes('a.tldtptt'), 'ThiDua: tldtByMsdl phai doc truong tldtptt cua agents trong snapshot')
+assert.ok(thiDua.includes("'2026-12'") && thiDua.includes("'2026-11'") && thiDua.includes("'2026-10'"), 'ThiDua: tldtByMsdl thu snapshot T12 -> T11 -> T10')
+assert.ok(thiDua.includes('TLDTPTT'), "ThiDua: dong chi tiet phai render nhan 'TLDTPTT'")
+assert.ok(thiDua.includes('fmtTldtPct'), 'ThiDua: phai co fmtTldtPct (dinh dang % vi-VN 1 chu so thap phan cho so % truc tiep)')
+assert.ok(thiDua.includes('tldtSuffix(r.msdl, true)'), 'ThiDua: the Kickoff (dat + sap dat) phai gan TLDTPTT dang danger (dieu kien chot ve)')
+assert.ok(thiDua.includes('tldtSuffix(provTopNear.msdl)'), 'ThiDua: khoi tam tinh 00210 phai gan TLDTPTT cho ca TVV cao nhat chua dat')
+assert.strictEqual(thiDua.split('tldtSuffix(').length - 1 >= 7, true, 'ThiDua: tldtSuffix phai duoc gan o it nhat 7 cho (Kickoff dat + sap dat, 00211 chinh thuc + tam tinh, 00210 chinh thuc + tam tinh dat + tam tinh cao nhat)')
+assert.ok(thiDua.includes('v < 75'), 'ThiDua: Kickoff phai to do khi TLDTPTT duoi 75% (nguong dieu kien chot ve)')
+assert.ok(!thiDua.includes('Persistency'), 'ThiDua: KHONG dung cot Persistency 27M (chi so khac han TLDTPTT)')
+console.log('Thi Dua 30/11: TLDTPTT gan o ca 3 the (tldtByMsdl tu agents snapshot moi nhat; Kickoff duoi 75% to do dam)')
+
 // ── Dot 14/11/2026: chuong trinh Memo 00210 (iPhone Quy 4) chuyen
 // sang BANG CHINH THUC cua cong ty (lib/iphoneOfficial, trich tu
 // anh bang cong ty Lan gui 13/11/2026) — races.js KHONG con tu

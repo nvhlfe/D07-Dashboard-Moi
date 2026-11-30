@@ -23,6 +23,12 @@
 //    cong ty cap nhat 18/11/2026 (45 TVV), hien toan bo danh
 //    sach kem so con thieu tung moc tren tung dong. Kem khoi
 //    "📊 Tạm tính từ Daily" nhu 00211.
+//  - TLDTPTT (30/11/2026, Lan yeu cau "cho tat ca thi dua"):
+//    moi dong nguoi o ca 3 the noi them " · TLDTPTT x,x%" tra
+//    tu agents[].tldtptt cua snapshot moi nhat co du lieu
+//    (T12 -> T11 -> T10); TVV khong co so thi khong hien gi
+//    them. Rieng the Kickoff (TLDTPTT la dieu kien chot ve
+//    ≥75% tai 30/11/2026): duoi 75% to DO + DAM.
 // DONG/MO tung the (Lan yeu cau 14/11/2026 — trang qua dai): moi
 // the chuong trinh dong/mo doc lap bang nut o hang dau the; khi
 // DONG chi hien ten + so memo + chip han chot + 1 dong tom tat
@@ -53,6 +59,9 @@ const fmtPct = (ratio) => {
   const v = (Number(ratio) || 0) * 100
   return (Math.round(v * 10) / 10).toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 }
+// TLDTPTT: so % TRUC TIEP trong Daily (vd 93.2 = 93,2%) — dinh dang
+// vi-VN 1 chu so thap phan nhat quan voi DoiNgu/CaNhan (94 -> '94,0%').
+const fmtTldtPct = (v) => `${Number(v).toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
 
 // So ngay con lai toi han chot (tinh theo ngay hom nay that cua thiet bi).
 function daysToDeadline(isoDate) {
@@ -123,6 +132,39 @@ export default function ThiDua({ snaps, loading, onNeedMonth }) {
   const provNov = useMemo(() => provisionalNov(snaps || []), [snaps])
   const provIp = useMemo(() => provisionalIphone(snaps || []), [snaps])
   const toggleProv = (id) => setProvOpen((o) => ({ ...o, [id]: !o[id] }))
+
+  // ── TLDTPTT theo MSDL: tra tu sheet Agent cua snapshot MOI NHAT
+  // co du lieu trong snaps (thu thang 2026-12 -> 2026-11 ->
+  // 2026-10, lay snapshot cuoi cua thang dau tien co agents).
+  // agents[].tldtptt la so % truc tiep; null (TVV chua co phi tai
+  // tuc) thi KHONG dua vao map — dong cua TVV do khong hien gi them.
+  const tldtByMsdl = useMemo(() => {
+    const map = new Map()
+    for (const ym of ['2026-12', '2026-11', '2026-10']) {
+      const month = (snaps || []).filter((s) => s && s.id && s.id.startsWith(`${ym}-`))
+      if (!month.length) continue
+      const agents = (month[month.length - 1].data && month[month.length - 1].data.agents) || {}
+      if (!Object.keys(agents).length) continue
+      for (const [msdl, a] of Object.entries(agents)) {
+        const v = a ? a.tldtptt : null
+        if (v !== null && v !== undefined && Number.isFinite(Number(v))) map.set(msdl, Number(v))
+      }
+      break
+    }
+    return map
+  }, [snaps])
+
+  // Doan noi them " · TLDTPTT x,x%" vao cuoi dong chi tiet cua 1
+  // hang nguoi; khong co so -> null (khong hien gi, ke ca dau '—').
+  // danger chi dung o the Kickoff: TLDTPTT la DIEU KIEN CHOT VE
+  // (≥75% tai 30/11/2026) nen gia tri duoi 75% to DO + DAM; 2 the
+  // con lai hien binh thuong, khong to mau.
+  const tldtSuffix = (msdl, danger = false) => {
+    const v = tldtByMsdl.get(msdl)
+    if (v === undefined) return null
+    const txt = `TLDTPTT ${fmtTldtPct(v)}`
+    return <> · {danger && v < 75 ? <b style={{ color: '#b91c1c' }}>{txt}</b> : txt}</>
+  }
 
   // ── Dong/mo tung the chuong trinh (state noi bo, khong luu ben).
   // openRaces = null nghia la chua thao tac: dung ban do mac dinh
@@ -205,7 +247,7 @@ export default function ThiDua({ snaps, loading, onNeedMonth }) {
               <span className="race-rank">{i + 1}</span>
               <div className="race-who">
                 <div className="race-name">{r.name || '—'}{r.unit ? <span className="race-unit"> · {r.unit}</span> : null}</div>
-                <div className="race-tier">{r.tierLabel}</div>
+                <div className="race-tier">{r.tierLabel}{tldtSuffix(r.msdl, true)}</div>
               </div>
               <div className="race-val">
                 <div className="race-val-num">{fmtTr(r.value)} tr</div>
@@ -229,7 +271,7 @@ export default function ThiDua({ snaps, loading, onNeedMonth }) {
                 : kickoff.near.map((r) => (
                   <div className="attn-row static" key={r.msdl}>
                     <span className="attn-name">{r.name || '—'} <span className="attn-unit">· {r.unit || '—'}</span></span>
-                    <span className="attn-detail">IP thuần T11 {fmtTr(r.value)} tr · còn thiếu <b>{fmtTr(r.gap)} tr</b> tới {r.nextLabel}</span>
+                    <span className="attn-detail">IP thuần T11 {fmtTr(r.value)} tr · còn thiếu <b>{fmtTr(r.gap)} tr</b> tới {r.nextLabel}{tldtSuffix(r.msdl, true)}</span>
                   </div>
                 ))}
             </div>
@@ -292,7 +334,7 @@ export default function ThiDua({ snaps, loading, onNeedMonth }) {
                   {t.tier
                     ? <>{t.tier.label} · thưởng dự kiến <b>{fmtTr(t.bonus / 1000000)} tr</b>{t.doubled ? <> (đã ×2 vì IP bán cùng {pct}% ≥ 40%)</> : null}</>
                     : <>Chưa đạt · còn thiếu {fmtTr(t.lackToFirst / 1000000)} tr tới mốc 18tr (thưởng 1,5tr)</>}
-                  {' · '}IP bán cùng {pct}%
+                  {' · '}IP bán cùng {pct}%{tldtSuffix(r.msdl)}
                 </div>
               </div>
               <div className="race-val">
@@ -328,7 +370,7 @@ export default function ThiDua({ snaps, loading, onNeedMonth }) {
                   : provNov.achieved.map((r) => (
                     <div className="attn-row static" key={r.msdl}>
                       <span className="attn-name">{r.name || '—'} <span className="attn-unit">· {r.unit || '—'}</span></span>
-                      <span className="attn-detail">{r.tierLabel} · thưởng tạm tính <b>{fmtTr(r.bonus)} tr</b> · IP phát hành {fmtTr(r.value)} tr</span>
+                      <span className="attn-detail">{r.tierLabel} · thưởng tạm tính <b>{fmtTr(r.bonus)} tr</b> · IP phát hành {fmtTr(r.value)} tr{tldtSuffix(r.msdl)}</span>
                     </div>
                   ))}
               <div className="race-notes">
@@ -402,7 +444,7 @@ export default function ThiDua({ snaps, loading, onNeedMonth }) {
                 <div className="race-tier">
                   {goalLine('📱 iPhone 18 Pro Max', st.promax)}
                   {' · '}
-                  {goalLine('📱 iPhone Duo', st.duo)}
+                  {goalLine('📱 iPhone Duo', st.duo)}{tldtSuffix(r.msdl)}
                 </div>
               </div>
               <div className="race-val">
@@ -447,7 +489,7 @@ export default function ThiDua({ snaps, loading, onNeedMonth }) {
                           <div className="race-tier">
                             {provGoalLine('📱 Pro Max', st.promax)}
                             {' · '}
-                            {provGoalLine('📱 Duo', st.duo)}
+                            {provGoalLine('📱 Duo', st.duo)}{tldtSuffix(r.msdl)}
                           </div>
                         </div>
                         <div className="race-val">
@@ -467,7 +509,7 @@ export default function ThiDua({ snaps, loading, onNeedMonth }) {
                           <div className="race-tier">
                             🎯 Cao nhất trong số chưa đạt · {provGoalLine('📱 Pro Max', st.promax)}
                             {' · '}
-                            {provGoalLine('📱 Duo', st.duo)}
+                            {provGoalLine('📱 Duo', st.duo)}{tldtSuffix(provTopNear.msdl)}
                           </div>
                         </div>
                         <div className="race-val">
