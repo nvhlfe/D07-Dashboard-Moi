@@ -85,10 +85,69 @@ export function groupValue(c) {
 }
 
 /**
+ * Cac PHAN cua ho so theo tung TVV (ho so chung 2 TVV chia phi: moi TVV
+ * 1 share). Case cu / tu dung khong co shares thi coi nhu 1 phan duy nhat
+ * mang toan bo so tien cua case.
+ */
+export function caseShares(c) {
+  if (c && Array.isArray(c.shares) && c.shares.length) return c.shares
+  if (!c) return []
+  return [{
+    msdl: str(c.msdl), agName: c.agName || '', unit: c.unit || '',
+    ipSub: num(c.ipSub), ipNet: num(c.ipNet),
+    apeSub: num(c.apeSub), apeNet: num(c.apeNet), ape: num(c.ape), caseSub: 1,
+  }]
+}
+
+/**
+ * Gia tri trung bay cua RIENG phan 1 TVV trong ho so (shareValue) —
+ * tong cac shareValue cua moi TVV = groupValue(c) (tong ho so):
+ *   IF       -> ipNet cua phan do
+ *   PS       -> APE toan ho so chia theo ty le apeSub tung phan
+ *               (khong co apeSub thi theo ape cua phan, khong nua thi
+ *               chia deu); khong co APE thi ipSub cua phan
+ *   PIPELINE -> ape cua phan do (khong thi ipSub cua phan)
+ *   OTHER    -> 0
+ */
+export function shareValue(c, s) {
+  if (!c || !s) return 0
+  const st = c.effectiveStatus || c.baseStatus
+  if (st === 'IF') return num(s.ipNet)
+  if (st === 'PS') {
+    const ape = num(c.ape)
+    if (ape > 0) {
+      const shares = caseShares(c)
+      const totApeSub = shares.reduce((t, x) => t + num(x.apeSub), 0)
+      if (totApeSub > 0) return ape * num(s.apeSub) / totApeSub
+      const totShareApe = shares.reduce((t, x) => t + num(x.ape), 0)
+      if (totShareApe > 0) return ape * num(s.ape) / totShareApe
+      return ape / Math.max(1, shares.length)
+    }
+    return num(s.ipSub)
+  }
+  if (st === 'PIPELINE') return num(s.ape) > 0 ? num(s.ape) : num(s.ipSub)
+  return 0
+}
+
+/**
  * Gop snapshot thanh danh sach HO SO (key = proposalNum).
  * snapshot: { id: 'yyyy-mm-dd', data } (doc daily_sales_tvv) — hoac raw data
  * kem truong snapshotDate.
  * Ho so khong co so HSYC (proposalNum rong) bi bo qua (khong khoa duoc).
+ *
+ * HO SO CHUNG 2 TVV CHIA PHI (Lan phan anh 12/12/2026, ca 212499162):
+ * file Daily ghi ho so chung thanh 2 dong, moi dong 1 TVV voi caseSub
+ * 0,5 + 0,5 va tien moi dong = 1/2 ho so (cong 2 dong = dung APE toan
+ * ho so o sheet Pending — kiem chung T12/2026: 9 ho so Proposal + 4 ho
+ * so Pipeline nhu vay, cung mau o file 25.10/8.11/11.10). Ban cu chi
+ * lay dong dau tien -> mat TVV thu hai va mat 1/2 tien. Nay:
+ *   - Tong so ho so van dem DUY NHAT (1 ho so chung = 1 case).
+ *   - Tien tren case = CONG DU cac dong (khop Trang Chu chuan B).
+ *   - c.shares = phan cua tung TVV de moi man theo TVV ghi nhan ca hai
+ *     nguoi voi dung phan tien cua minh (shareValue).
+ * Dong trung Y HET cung 1 TVV ma caseSub >= 1 (loi ghi lap nguyen ho so)
+ * van chi tinh 1 lan; cung TVV ma caseSub < 1 la TVV giu ca 2 phan thi
+ * cong don binh thuong.
  */
 export function buildCases(snapshot) {
   const data = (snapshot && snapshot.data) || snapshot || {}
@@ -103,12 +162,14 @@ export function buildCases(snapshot) {
         proposalDate: null, firstIssuedDate: null,
         status: '', statusFull: '', product: '', policyNum: '',
         baseStatus: 'OTHER', ipSub: 0, ipNet: 0, ape: 0, apeSub: 0, apeNet: 0,
+        shares: [], shared: false,
         pendingReasons: [], reasonDetails: [],
         description: '', classify: '', poName: '',
         inPipeline: false, inPendingSheet: false, inProposal: false,
         ageDays: null, ageBucket: null,
         adjustment: null, adjusted: false, adjustmentStale: false,
         adjNote: '', effectiveStatus: 'OTHER', effectiveIpNet: 0,
+        _seenRows: new Set(), _pendingApe: 0,
       })
     }
     return map.get(key)
@@ -120,30 +181,58 @@ export function buildCases(snapshot) {
     if (!c.product && r.product) c.product = r.product
     if (!c.proposalDate && r.proposalDate) c.proposalDate = r.proposalDate
   }
+  // Cong 1 dong vao phan (share) cua TVV ghi tren dong do; cung TVV nhieu
+  // dong thi gop vao 1 share.
+  const addShare = (c, r, money) => {
+    const msdl = str(r.msdl)
+    let s = c.shares.find((x) => x.msdl === msdl)
+    if (!s) {
+      s = {
+        msdl, agName: r.agName || '', unit: r.unit || '',
+        ipSub: 0, ipNet: 0, apeSub: 0, apeNet: 0, ape: 0, caseSub: 0,
+      }
+      c.shares.push(s)
+    }
+    if (!s.agName && r.agName) s.agName = r.agName
+    if (!s.unit && r.unit) s.unit = r.unit
+    s.ipSub += num(money.ipSub)
+    s.ipNet += num(money.ipNet)
+    s.apeSub += num(money.apeSub)
+    s.apeNet += num(money.apeNet)
+    s.ape += num(money.ape)
+    s.caseSub += num(money.caseSub)
+    return s
+  }
 
-  // 1) Proposal — nguon trang thai chinh.
-  // LUU Y du lieu that (file 25.10): sheet Proposal co 21 so HSYC xuat hien
-  // 2 dong TRUNG Y HET (cung trang thai, IP, ngay) — dem theo DONG nhu
-  // analyze se trung cac ho so nay. Nhat ky theo HO SO nen chi lay dong
-  // dau tien cua moi so HSYC (cac dong trung bo qua, khong cong don IP).
+  // 1) Proposal — nguon trang thai chinh. Ho so chung 2 TVV co 2 dong
+  // chia phi: cong du tien ca 2 dong, ghi share cho tung TVV (xem tren).
   for (const p of data.proposalRows || []) {
     const c = ensure(p.proposalNum)
     if (!c) continue
-    if (c.inProposal) continue // dong trung cua cung 1 ho so
+    const sig = [str(p.msdl), p.status || '', num(p.ipSub), num(p.ipNet),
+      num(p.apeSub), num(p.apeNet), num(p.caseSub)].join('|')
+    if (num(p.caseSub) >= 1 && c._seenRows.has(sig)) continue // dong ghi lap nguyen ho so
+    c._seenRows.add(sig)
+    const first = !c.inProposal
     c.inProposal = true
     fillIdentity(c, p)
-    c.status = p.status || ''
-    c.statusFull = p.statusFull || ''
-    c.policyNum = p.policyNum || ''
-    c.firstIssuedDate = p.firstIssuedDate || null
-    c.baseStatus = p.statusGroup === 'IF' ? 'IF' : p.statusGroup === 'PS' ? 'PS' : 'OTHER'
-    c.ipSub = num(p.ipSub)
-    c.ipNet = num(p.ipNet)
-    c.apeSub = num(p.apeSub)
-    c.apeNet = num(p.apeNet)
+    if (first) {
+      c.status = p.status || ''
+      c.statusFull = p.statusFull || ''
+      c.baseStatus = p.statusGroup === 'IF' ? 'IF' : p.statusGroup === 'PS' ? 'PS' : 'OTHER'
+    }
+    if (!c.policyNum && p.policyNum) c.policyNum = p.policyNum
+    if (!c.firstIssuedDate && p.firstIssuedDate) c.firstIssuedDate = p.firstIssuedDate
+    c.ipSub += num(p.ipSub)
+    c.ipNet += num(p.ipNet)
+    c.apeSub += num(p.apeSub)
+    c.apeNet += num(p.apeNet)
+    addShare(c, p, p)
   }
 
-  // 2) Sheet Pending — bo sung ly do cho + ho so chi co o sheet nay = PS
+  // 2) Sheet Pending — bo sung ly do cho + ho so chi co o sheet nay = PS.
+  // APE tren sheet Pending la APE TOAN HO SO (khong phai phan chia) nen
+  // lay gia tri lon nhat lam c.ape, khong cong don theo dong.
   for (const r of data.pendingRows || []) {
     const c = ensure(r.proposalNum)
     if (!c) continue
@@ -153,19 +242,23 @@ export function buildCases(snapshot) {
     if (!c.inProposal) {
       c.baseStatus = 'PS'
       c.status = 'PS'
-      c.ipSub = num(r.ape) // sheet Pending chi co APE (mil) — dung lam IP Sub tham chieu nhu analyze.js
+      // Ho so chi co o Pending: share theo dong Pending (ape = phan ghi
+      // tren dong do); ipSub tham chieu chot o buoc 4 = APE toan ho so.
+      addShare(c, r, { ipSub: num(r.ape), ape: num(r.ape), caseSub: 1 })
     }
     if ((r.requirements || []).length) {
       c.reasonDetails = r.requirements
       c.pendingReasons = r.requirements.map((x) => x.name)
     }
-    if (r.ape) c.ape = num(r.ape)
+    if (num(r.ape) > c._pendingApe) c._pendingApe = num(r.ape)
     if (r.description) c.description = r.description
     if (r.classify) c.classify = r.classify
     if (r.poName) c.poName = r.poName
   }
 
-  // 3) Sheet Pipeline — chua len phi (ho so chi co o day = PIPELINE)
+  // 3) Sheet Pipeline — chua len phi (ho so chi co o day = PIPELINE).
+  // Ho so chung o Pipeline cung ghi 2 dong chia phi (moi dong ape = phan
+  // cua TVV do, vd 212499162: 8 + 8) nen c.ape = tong cac phan.
   for (const r of data.pipelineRows || []) {
     const c = ensure(r.proposalNum)
     if (!c) continue
@@ -175,18 +268,43 @@ export function buildCases(snapshot) {
     if (!c.inProposal && !c.inPendingSheet) {
       c.baseStatus = 'PIPELINE'
       c.status = 'Pipeline'
+      const sig = ['PIPE', str(r.msdl), num(r.ape), r.proposalDate || ''].join('|')
+      if (!c._seenRows.has(sig)) {
+        c._seenRows.add(sig)
+        addShare(c, r, { ape: num(r.ape), caseSub: 1 })
+      }
     }
-    if (r.ape) c.ape = num(r.ape)
     if (!c.description && r.description) c.description = r.description
     if (!c.classify && r.classify) c.classify = r.classify
     if (!c.poName && r.poName) c.poName = r.poName
   }
 
-  // 4) Tuoi ho so. Khong con lop dieu chinh tay: effective* = base*,
-  // adjustment/adjusted/adjustmentStale/adjNote giu co dinh de cac noi
-  // dang dung cac truong nay khong vo (luon "chua dieu chinh").
+  // 4) Chot APE toan ho so + tuoi ho so. Khong con lop dieu chinh tay:
+  // effective* = base*, adjustment/adjusted/adjustmentStale/adjNote giu
+  // co dinh de cac noi dang dung cac truong nay khong vo.
   const out = []
   for (const c of map.values()) {
+    if (c.inPendingSheet && c._pendingApe > 0) {
+      c.ape = c._pendingApe
+      if (!c.inProposal) c.ipSub = c._pendingApe
+    } else if (!c.inProposal && !c.inPendingSheet && c.inPipeline) {
+      c.ape = c.shares.reduce((t, s) => t + num(s.ape), 0)
+    }
+    if (!c.shares.length) {
+      c.shares = [{
+        msdl: c.msdl, agName: c.agName, unit: c.unit,
+        ipSub: c.ipSub, ipNet: c.ipNet, apeSub: c.apeSub, apeNet: c.apeNet,
+        ape: c.ape, caseSub: 1,
+      }]
+    }
+    // Ho so chi co o Pending/Pipeline khong co caseSub trong file: chia
+    // deu 1 ho so cho cac TVV dung ten (Proposal thi lay caseSub that).
+    if (!c.inProposal && c.shares.length) {
+      for (const s of c.shares) s.caseSub = 1 / c.shares.length
+    }
+    c.shared = c.shares.length > 1
+    delete c._seenRows
+    delete c._pendingApe
     c.ageDays = daysBetween(c.proposalDate, asOf)
     c.ageBucket = ageBucketOf(c.ageDays)
     c.adjustment = null

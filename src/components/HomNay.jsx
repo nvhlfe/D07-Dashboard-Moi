@@ -16,7 +16,7 @@
 import React, { useMemo, useRef, useState } from 'react'
 import { analyzeSoSanLuong } from '../lib/analyze'
 import { homeKpi, topIssuedByRow } from '../lib/homeKpi'
-import { buildCases } from '../lib/cases'
+import { buildCases, caseShares } from '../lib/cases'
 import { dailyStacks, buildYearJourney } from '../lib/journey'
 import { dailyCardData } from '../lib/shareCard'
 import { DailyStackChart, YearJourneyChart } from './Charts'
@@ -340,7 +340,10 @@ export default function HomNay({ snaps, loading, remoteSettled = true, onGoNap, 
     ? (view.agentsObj[myMsdl] || Object.values(view.agentsObj).find((a) => String(a.msdl || '').toUpperCase() === myKey) || null)
     : null
   const myCases = myMsdl
-    ? buildCases(viewSnap, {}).filter((c) => String(c.msdl || '').toUpperCase() === myKey)
+    // Ho so chung 2 TVV tinh cho ca hai nguoi dung ten.
+    ? buildCases(viewSnap, {}).filter((c) => caseShares(c).some(
+      (s) => String(s.msdl || '').toUpperCase() === myKey,
+    ))
     : []
   const myRankIdx = myMsdl ? analysis.agents.findIndex((a) => String(a.msdl || '').toUpperCase() === myKey) : -1
   const myAnAgent = myRankIdx >= 0 ? analysis.agents[myRankIdx] : null

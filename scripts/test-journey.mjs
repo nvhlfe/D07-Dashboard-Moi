@@ -1,7 +1,7 @@
 // Test lib/journey.js + lib/gaHistory.js:
 //  - dailyStacks tren snapshot 25.10 THAT: tong 3 nhom phai khop tong
-//    groupValue da kiem chung o test-cases (phat hanh 1.577,6 · pending
-//    835,5 · chua len phi 264 tr); ngay 25/10 phai co cot.
+//    groupValue da kiem chung o test-cases (phat hanh 1.695,0 · pending
+//    835,5 · chua len phi 295 tr); ngay 25/10 phai co cot.
 //  - gaHistory: dung 10 thang (T1-T10/2026), so neo khop bang Lan gui
 //    09/11/2026, KHONG co thang 11.
 //  - buildYearJourney: thang co so GA -> 'ga' (uu tien hon ca snapshot Daily
@@ -49,9 +49,9 @@ Object.values(stacks).forEach((e) => {
   sum.issued += e.issued; sum.pending += e.pending; sum.pipeline += e.pipeline; sum.total += e.total
 })
 console.log(`Tong ca thang: phat hanh = ${r1(sum.issued)} tr · pending = ${r1(sum.pending)} tr · chua len phi = ${r1(sum.pipeline)} tr · tong = ${r1(sum.total)} tr · so ngay co cot: ${Object.keys(stacks).length}`)
-assert.ok(near(sum.issued, 1577.6), `Tong issued phai = 1.577,6 tr (thuc te ${r1(sum.issued)})`)
+assert.ok(near(sum.issued, 1695.0), `Tong issued phai = 1.695,0 tr (cong du phan chia phi ho so chung, thuc te ${r1(sum.issued)})`)
 assert.ok(near(sum.pending, 835.5), `Tong pending phai = 835,5 tr (thuc te ${r1(sum.pending)})`)
-assert.ok(near(sum.pipeline, 264), `Tong pipeline phai = 264 tr (thuc te ${r1(sum.pipeline)})`)
+assert.ok(near(sum.pipeline, 295), `Tong pipeline phai = 295 tr (cong du phan chia phi ho so chung, thuc te ${r1(sum.pipeline)})`)
 
 const day25 = stacks['2026-10-25']
 console.log(`Ngay 2026-10-25: phat hanh = ${r1(day25?.issued ?? 0)} tr · pending = ${r1(day25?.pending ?? 0)} tr · chua len phi = ${r1(day25?.pipeline ?? 0)} tr · tong = ${r1(day25?.total ?? 0)} tr`)

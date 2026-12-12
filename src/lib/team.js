@@ -34,7 +34,7 @@
 // Don vi tien: trieu dong (nhu du lieu Daily).
 // ─────────────────────────────────────────────────────────────
 
-import { groupValue } from './cases.js'
+import { caseShares, shareValue } from './cases.js'
 
 export const MOC_TARGET = 6
 
@@ -62,32 +62,38 @@ export function buildTeam(snapshot, cases) {
   const agentsObj = data.agents || {}
   const unitsObj = data.units || {}
 
-  // Dem ho so duy nhat theo MSDL tu cases (buildCases) + tong gia tri trung
-  // bay (groupValue) theo nhom trang thai cho thanh xep chong + danh sach
-  // ho so pending rut gon cua tung TVV (cho man Doi Ngu kieu Bang Vang).
+  // Dem ho so theo MSDL tu cases (buildCases) + tong gia tri trung bay
+  // theo nhom trang thai cho thanh xep chong + danh sach ho so pending
+  // rut gon cua tung TVV (cho man Doi Ngu kieu Bang Vang). HO SO CHUNG
+  // 2 TVV chia phi (12/12/2026): ghi nhan cho CA HAI TVV, tien theo
+  // phan cua tung nguoi (shareValue) — tong bar toan GA van = tong
+  // groupValue cua cac case duy nhat.
   const counts = new Map()
   for (const c of cases || []) {
-    const msdl = String(c.msdl || '')
-    if (!msdl) continue
-    const cur = counts.get(msdl) || {
-      nop: 0, ph: 0, pend: 0,
-      bar: { issued: 0, pending: 0, pipeline: 0, total: 0 },
-      pendingCases: [],
+    for (const s of caseShares(c)) {
+      const msdl = String(s.msdl || '')
+      if (!msdl) continue
+      const cur = counts.get(msdl) || {
+        nop: 0, ph: 0, pend: 0,
+        bar: { issued: 0, pending: 0, pipeline: 0, total: 0 },
+        pendingCases: [],
+      }
+      if (c.inProposal) cur.nop += 1
+      if (c.effectiveStatus === 'IF') { cur.ph += 1; cur.bar.issued += shareValue(c, s) }
+      if (c.effectiveStatus === 'PS') {
+        cur.pend += 1
+        cur.bar.pending += shareValue(c, s)
+        cur.pendingCases.push({
+          policyNum: c.policyNum || '', proposalNum: c.proposalNum,
+          product: c.product || '', proposalDate: c.proposalDate || null,
+          ageDays: c.ageDays, ageBucket: c.ageBucket,
+          pendingReasons: c.pendingReasons || [], value: shareValue(c, s),
+          shared: !!c.shared,
+        })
+      }
+      if (c.effectiveStatus === 'PIPELINE') cur.bar.pipeline += shareValue(c, s)
+      counts.set(msdl, cur)
     }
-    if (c.inProposal) cur.nop += 1
-    if (c.effectiveStatus === 'IF') { cur.ph += 1; cur.bar.issued += groupValue(c) }
-    if (c.effectiveStatus === 'PS') {
-      cur.pend += 1
-      cur.bar.pending += groupValue(c)
-      cur.pendingCases.push({
-        policyNum: c.policyNum || '', proposalNum: c.proposalNum,
-        product: c.product || '', proposalDate: c.proposalDate || null,
-        ageDays: c.ageDays, ageBucket: c.ageBucket,
-        pendingReasons: c.pendingReasons || [], value: groupValue(c),
-      })
-    }
-    if (c.effectiveStatus === 'PIPELINE') cur.bar.pipeline += groupValue(c)
-    counts.set(msdl, cur)
   }
   for (const cur of counts.values()) {
     cur.bar.total = cur.bar.issued + cur.bar.pending + cur.bar.pipeline

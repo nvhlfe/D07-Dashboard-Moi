@@ -111,10 +111,12 @@ console.log('\n✅ leaderUnits + activeFycUnit khop doi soat doc lap ca 2 file')
 //   25.10: 182 dong · 8.11: 58 dong
 // (File tho co ho so bi ghi 2 dong cho 2 TVV khac nhau — Trang Chu chuan B
 // dem theo DONG nen giu ca 2; KPI Trang Chu xem test-homekpi.)
-// Sales Report van dem theo HO SO DUY NHAT vi buildCases tu gop theo
-// caseKey — moc duy nhat doi soat doc lap PHAI giu nguyen du parse khong
-// con khu trung: 25.10 PH 1577.6tr · Pend 835.5tr · Pipe 264tr,
-// 183 ho so (IF 101 / PS 43 / PIPELINE 22 / OTHER 17).
+// Sales Report dem SO HO SO duy nhat (buildCases gop theo proposalNum)
+// nhung TIEN cong du cac dong chia phi cua ho so chung 2 TVV (sua
+// 12/12/2026 — truoc day chi lay dong dau, mat 1/2 tien): moc doi soat
+// doc lap 25.10 PH 1695.0tr (= tong ipNet IF theo dong, chuan B) ·
+// Pend 835.5tr · Pipe 295tr, 183 ho so (IF 101 / PS 43 / PIPE 22 /
+// OTHER 17).
 const R1 = (x) => Math.round(x * 10) / 10
 function checkChuanB(label, path, expRows) {
   const p = loadAndParse(path)
@@ -132,9 +134,9 @@ checkChuanB('Daily 8.11', process.env.HOME + '/workspace/user/files/Daily_Sales_
   for (const c of cases) { cnt[c.effectiveStatus]++; val[c.effectiveStatus] += groupValue(c) }
   assert.strictEqual(cases.length, 183, '25.10: buildCases tong ho so duy nhat phai = 183')
   assert.deepStrictEqual(cnt, { IF: 101, PS: 43, PIPELINE: 22, OTHER: 17 }, '25.10: dem ho so theo trang thai phai = IF 101 / PS 43 / PIPELINE 22 / OTHER 17')
-  assert.strictEqual(R1(val.IF), 1577.6, '25.10: groupValue IF phai = 1577.6tr')
+  assert.strictEqual(R1(val.IF), 1695.0, '25.10: groupValue IF phai = 1695.0tr (cong du phan chia phi ho so chung)')
   assert.strictEqual(R1(val.PS), 835.5, '25.10: groupValue PS phai = 835.5tr')
-  assert.strictEqual(R1(val.PIPELINE), 264, '25.10: groupValue PIPELINE phai = 264tr')
-  console.log('=== 25.10 buildCases: 183 HS (IF 101/PS 43/PIPE 22/OTHER 17) · 1577.6 / 835.5 / 264 tr — KHOP moc duy nhat ===')
+  assert.strictEqual(R1(val.PIPELINE), 295, '25.10: groupValue PIPELINE phai = 295tr (cong du phan chia phi ho so chung)')
+  console.log('=== 25.10 buildCases: 183 HS (IF 101/PS 43/PIPE 22/OTHER 17) · 1695.0 / 835.5 / 295 tr — KHOP moc chuan B ===')
 }
-console.log('\n✅ Chuan B: parse giu du dong nhu file goc; moc duy nhat cua Sales Report (buildCases) giu nguyen')
+console.log('\n✅ Chuan B: parse giu du dong nhu file goc; buildCases dem ho so duy nhat, tien cong du cac dong chia phi')

@@ -24,6 +24,8 @@
 // Don vi: trieu dong.
 // ─────────────────────────────────────────────────────────────
 
+import { caseShares } from './cases.js'
+
 const num = (v) => {
   const n = Number(v)
   return Number.isFinite(n) ? n : 0
@@ -78,8 +80,11 @@ export function buildAttentionList(snapshot, cases, pendingAll, opts = {}) {
   if (snapDay >= o.noCaseDayMin) {
     const withCase = new Set()
     for (const c of cases || []) {
-      const key = up(c && c.msdl)
-      if (key) withCase.add(key)
+      // Ho so chung 2 TVV: ca hai nguoi dung ten deu coi nhu da co ho so.
+      for (const s of caseShares(c)) {
+        const key = up(s && s.msdl)
+        if (key) withCase.add(key)
+      }
     }
     noCases = agents
       .filter((a) => up(a.msdl) && !withCase.has(up(a.msdl)))

@@ -4,7 +4,7 @@
 //    actNeed/actEnough theo nguong MOC 6, tong nop/PH hoa giai voi buildCases.
 //  - flattenAgents: du 547 TVV, moi dong kem unit.
 //  - Bang Vang (08/11): agentView co chi so tham khao + bar (groupValue) +
-//    pendingCases; rankAgents xep hang dung thu tu; tong bar.issued = 1.577,6tr.
+//    pendingCases; rankAgents xep hang dung thu tu; tong bar.issued = 1.695,0tr.
 // LUU Y con so Act: sheet Agent THO co 35 dong 'Case Net' > 0, nhung 1 dong
 // bi loai boi bo loc dong hop le cua parseDaily (YearMonth/AGCode) nen
 // data.agents chi con 34 TVV dat Act. Test doi chieu tren data.agents
@@ -77,17 +77,21 @@ for (let i = 1; i < team.units.length; i++) {
 }
 
 // ── Hoa giai nop / PH / pending voi buildCases (dem truc tiep tu cases) ──
+// HO SO CHUNG 2 TVV chia phi (sua 12/12/2026): ghi nhan cho CA HAI TVV
+// nen tong theo TVV = so ho so duy nhat + so phan chia them (shares-1).
 const directNop = cases.filter((c) => c.inProposal).length
 const directPh = cases.filter((c) => c.effectiveStatus === 'IF').length
 const directPend = cases.filter((c) => c.effectiveStatus === 'PS').length
+const extraShares = (pred) => cases.filter(pred)
+  .reduce((s, c) => s + Math.max(0, (c.shares?.length || 1) - 1), 0)
 const sumNop = flat.reduce((s, a) => s + a.nop, 0)
 const sumPh = flat.reduce((s, a) => s + a.ph, 0)
 const sumPend = flat.reduce((s, a) => s + a.pend, 0)
-console.log(`Hoa giai ho so: nop buildTeam=${sumNop} / buildCases=${directNop} · PH buildTeam=${sumPh} / buildCases=${directPh} · pending buildTeam=${sumPend} / buildCases=${directPend}`)
-assert.strictEqual(sumNop, directNop, 'Tong nop theo TVV phai = so case inProposal cua buildCases')
-assert.strictEqual(sumPh, directPh, 'Tong PH theo TVV phai = so case IF cua buildCases')
+console.log(`Hoa giai ho so: nop buildTeam=${sumNop} / buildCases=${directNop} (+${extraShares((c) => c.inProposal)} phan chung) · PH buildTeam=${sumPh} / buildCases=${directPh} (+${extraShares((c) => c.effectiveStatus === 'IF')}) · pending buildTeam=${sumPend} / buildCases=${directPend} (+${extraShares((c) => c.effectiveStatus === 'PS')})`)
+assert.strictEqual(sumNop, directNop + extraShares((c) => c.inProposal), 'Tong nop theo TVV phai = case inProposal duy nhat + phan chia them cua ho so chung')
+assert.strictEqual(sumPh, directPh + extraShares((c) => c.effectiveStatus === 'IF'), 'Tong PH theo TVV phai = case IF duy nhat + phan chia them cua ho so chung')
 assert.strictEqual(directPh, 101, 'So ho so phat hanh (IF duy nhat) file 25.10 phai = 101')
-assert.strictEqual(sumPend, directPend, 'Tong pending theo TVV phai = so case PS cua buildCases')
+assert.strictEqual(sumPend, directPend + extraShares((c) => c.effectiveStatus === 'PS'), 'Tong pending theo TVV phai = case PS duy nhat + phan chia them cua ho so chung')
 
 // ── flattenAgents: du TVV, kem unit dung ──
 assert.strictEqual(flat.length, 547, 'flattenAgents phai tra du 547 TVV')
@@ -154,24 +158,27 @@ assert.ok(rankedBar.every((a, i) => i === 0 || rankedBar[i - 1].bar.total >= a.b
 const rankedFyp = rankAgents(team, 'fyp')
 assert.ok(rankedFyp.every((a, i) => i === 0 || rankedFyp[i - 1].fyp >= a.fyp - 1e-9), 'rankAgents fyp phai giam dan theo fyp')
 
-// Tong bar toan GA: issued phai = 1.577,6 tr (IP Net IF duy nhat).
+// Tong bar toan GA: issued phai = 1.695,0 tr (IP Net IF cong du cac
+// dong chia phi ho so chung — khop tong theo dong chuan B; sua 12/12/2026).
 const barIssued = flat.reduce((s, a) => s + a.bar.issued, 0)
 const barPending = flat.reduce((s, a) => s + a.bar.pending, 0)
 const barPipeline = flat.reduce((s, a) => s + a.bar.pipeline, 0)
 console.log(`Tong bar toan GA: issued = ${r1t(barIssued)} tr · pending = ${r1t(barPending)} tr · pipeline = ${r1t(barPipeline)} tr · tong = ${r1t(barIssued + barPending + barPipeline)} tr`)
-assert.ok(Math.abs(barIssued - 1577.6) <= 0.1, `Tong bar.issued toan GA phai = 1.577,6 tr (thuc te ${r1t(barIssued)})`)
+assert.ok(Math.abs(barIssued - 1695.0) <= 0.1, `Tong bar.issued toan GA phai = 1.695,0 tr (thuc te ${r1t(barIssued)})`)
 
 // pendingCases: TVV nhieu pending nhat phai khop so case PS dem truc tiep
-// tu buildCases theo msdl.
+// tu buildCases theo tung phan dung ten (ho so chung tinh ca hai TVV).
 const psByMsdl = new Map()
 for (const c of cases) {
   if (c.effectiveStatus !== 'PS') continue
-  psByMsdl.set(c.msdl, (psByMsdl.get(c.msdl) || 0) + 1)
+  for (const s of c.shares || [{ msdl: c.msdl }]) {
+    psByMsdl.set(s.msdl, (psByMsdl.get(s.msdl) || 0) + 1)
+  }
 }
 const topPend = [...flat].sort((x, y) => y.pendingCases.length - x.pendingCases.length)[0]
 console.log(`TVV nhieu pending nhat: ${topPend.agName} (${topPend.unit}) = ${topPend.pendingCases.length} HS · dem truc tiep tu buildCases = ${psByMsdl.get(topPend.msdl) || 0} HS`)
 assert.strictEqual(topPend.pendingCases.length, psByMsdl.get(topPend.msdl) || 0, 'pendingCases cua TVV nhieu pending nhat phai khop so case PS dem truc tiep tu buildCases')
-assert.strictEqual(flat.reduce((s, a) => s + a.pendingCases.length, 0), directPend, 'Tong pendingCases toan GA phai = tong case PS cua buildCases')
+assert.strictEqual(flat.reduce((s, a) => s + a.pendingCases.length, 0), directPend + extraShares((c) => c.effectiveStatus === 'PS'), 'Tong pendingCases toan GA phai = case PS duy nhat + phan chia them cua ho so chung')
 assert.ok(flat.every((a) => a.pendingCases.every((pc) => typeof pc.proposalNum === 'string' && Array.isArray(pc.pendingReasons))), 'pendingCases phai co proposalNum + pendingReasons (mang)')
 
 // ── Muc Phong: loc theo sheet Leader + Luot Active cot BD (09/11/2026) ──

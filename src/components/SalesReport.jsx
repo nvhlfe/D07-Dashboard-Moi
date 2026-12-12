@@ -35,7 +35,7 @@
 // ─────────────────────────────────────────────────────────────
 import React, { useMemo, useState } from 'react'
 import { analyzeSoSanLuong, maskSensitive, prevYearMonth } from '../lib/analyze'
-import { buildCases, groupValue, summarizeCases, STATUS_LABELS } from '../lib/cases'
+import { buildCases, caseShares, groupValue, shareValue, summarizeCases, STATUS_LABELS } from '../lib/cases'
 import { issuedOf } from '../lib/team'
 import { segToTier, tierById } from '../lib/pe'
 import { isSuperAdmin } from '../lib/firebaseConfig'
@@ -100,6 +100,21 @@ const cardValue = (c) => {
     case 'PS': return { value: ipSub, label: 'IP Sub' }
     case 'PIPELINE': return ape > 0 ? { value: ape, label: 'APE' } : { value: ipSub, label: 'IP Sub' }
     default: return ipSub > 0 ? { value: ipSub, label: 'IP Sub' } : { value: ipNet, label: 'IP Net' }
+  }
+}
+
+// Gia tri tren the khi xem duoi 1 TVV cu the (che do Theo TVV): dung
+// PHAN tien cua TVV do trong ho so chung, nhan tien nhu cardValue.
+const shareCardValue = (c, s) => {
+  switch (c.effectiveStatus) {
+    case 'IF': return { value: Number(s.ipNet) || 0, label: 'IP Net' }
+    case 'PS': return { value: Number(s.ipSub) || 0, label: 'IP Sub' }
+    case 'PIPELINE': return (Number(s.ape) || 0) > 0
+      ? { value: Number(s.ape) || 0, label: 'APE' }
+      : { value: Number(s.ipSub) || 0, label: 'IP Sub' }
+    default: return (Number(s.ipSub) || 0) > 0
+      ? { value: Number(s.ipSub) || 0, label: 'IP Sub' }
+      : { value: Number(s.ipNet) || 0, label: 'IP Net' }
   }
 }
 
@@ -180,7 +195,8 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
     const analysis = analyzeSoSanLuong(monthSnaps, prevDocs, { year, month })
     const cases = buildCases(snap)
     const summary = summarizeCases(cases)
-    const unitList = [...new Set(cases.map((c) => c.unit).filter(Boolean))].sort()
+    // Unit cua ca hai TVV dung ten ho so chung deu vao bo loc.
+    const unitList = [...new Set(cases.flatMap((c) => caseShares(c).map((s) => s.unit)).filter(Boolean))].sort()
     // Tong gia tri trung bay (groupValue) toan GA theo nhom trang thai —
     // cho thanh xep chong o the tom tat. OTHER khong vao thanh, chi ghi chu.
     const gaBar = { issued: 0, pending: 0, pipeline: 0, other: 0 }
@@ -199,19 +215,24 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
     const agentsObj = snap.data?.agents || {}
     // Dem ho so theo MSDL tu buildCases — CUNG cach dem cua team.js cho
     // Bang Vang (nop = ho so co o Proposal; ph/pend/pipe theo trang
-    // thai hieu luc; gia tri pending theo groupValue nhu the ho so).
+    // thai hieu luc; gia tri pending theo shareValue nhu the ho so).
+    // HO SO CHUNG 2 TVV chia phi (12/12/2026): ghi nhan cho CA HAI TVV
+    // voi dung phan tien cua tung nguoi; tong ho so o the tom tat van
+    // dem duy nhat qua summarizeCases.
     const byMsdl = new Map()
     for (const c of cases) {
-      const k = String(c.msdl || '')
-      if (!k) continue
-      let g = byMsdl.get(k)
-      if (!g) { g = { nop: 0, ph: 0, pend: 0, pipe: 0, pendApe: 0, agName: '', unit: '' }; byMsdl.set(k, g) }
-      if (!g.agName && c.agName) g.agName = c.agName
-      if (!g.unit && c.unit) g.unit = c.unit
-      if (c.inProposal) g.nop += 1
-      if (c.effectiveStatus === 'IF') g.ph += 1
-      else if (c.effectiveStatus === 'PS') { g.pend += 1; g.pendApe += groupValue(c) }
-      else if (c.effectiveStatus === 'PIPELINE') g.pipe += 1
+      for (const s of caseShares(c)) {
+        const k = String(s.msdl || '')
+        if (!k) continue
+        let g = byMsdl.get(k)
+        if (!g) { g = { nop: 0, ph: 0, pend: 0, pipe: 0, pendApe: 0, agName: '', unit: '' }; byMsdl.set(k, g) }
+        if (!g.agName && s.agName) g.agName = s.agName
+        if (!g.unit && s.unit) g.unit = s.unit
+        if (c.inProposal) g.nop += 1
+        if (c.effectiveStatus === 'IF') g.ph += 1
+        else if (c.effectiveStatus === 'PS') { g.pend += 1; g.pendApe += shareValue(c, s) }
+        else if (c.effectiveStatus === 'PIPELINE') g.pipe += 1
+      }
     }
     // IP phat hanh THEO DONG (issuedRow — cung dinh nghia homeKpi /
     // Bang Vang): tong ipNet cac dong Proposal trang thai IF theo MSDL.
@@ -316,16 +337,22 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
   const { year, month, snap, analysis, cases, summary, unitList, gaBar, agentRows, strip } = view
   const t = analysis.totals
 
-  const openCase = (c) => {
-    setExpanded(expanded === c.proposalNum ? null : c.proposalNum)
+  // Khoa mo chi tiet: ho so chung hien duoi ca hai TVV o che do Theo
+  // TVV nen khoa gom ca MSDL cua phan dang xem.
+  const caseOpenKey = (c, share) => (share ? `${c.proposalNum}-${share.msdl}` : c.proposalNum)
+  const openCase = (c, share) => {
+    const k = caseOpenKey(c, share)
+    setExpanded(expanded === k ? null : k)
   }
 
   const filteredAll = cases.filter((c) => {
     if (statusFilter !== 'ALL' && c.effectiveStatus !== statusFilter) return false
-    if (unitFilter !== 'ALL' && c.unit !== unitFilter) return false
+    const shares = caseShares(c)
+    if (unitFilter !== 'ALL' && !shares.some((s) => s.unit === unitFilter)) return false
     if (search.trim()) {
       const q = search.trim().toLowerCase()
-      const hay = `${c.agName} ${c.msdl} ${c.proposalNum} ${c.policyNum || ''} ${c.unit}`.toLowerCase()
+      const who = shares.map((s) => `${s.agName} ${s.msdl} ${s.unit}`).join(' ')
+      const hay = `${who} ${c.proposalNum} ${c.policyNum || ''}`.toLowerCase()
       if (!hay.includes(q)) return false
     }
     return true
@@ -350,11 +377,15 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
   // Bam 1 so o dai tom tat -> sang che do Theo TVV kem bo loc tuong ung.
   const applyStripFilter = (f) => { setViewMode('agents'); setPeFilter(f) }
   // Ho so theo MSDL de xo trong the TVV (giu nguyen thu tu buildCases).
+  // Ho so chung xuat hien duoi CA HAI TVV, kem phan (share) cua nguoi do.
   const casesMap = new Map()
   for (const c of cases) {
-    const k = String(c.msdl || '')
-    if (!casesMap.has(k)) casesMap.set(k, [])
-    casesMap.get(k).push(c)
+    for (const s of caseShares(c)) {
+      const k = String(s.msdl || '')
+      if (!k) continue
+      if (!casesMap.has(k)) casesMap.set(k, [])
+      casesMap.get(k).push({ c, share: s })
+    }
   }
 
   // ── To chuc DANH SACH THONG NHAT ──
@@ -388,8 +419,15 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
   const gaPct = (v) => (gaTotal > 0 ? (v / gaTotal) * 100 : 0)
   const issueRate = gaTotal > 0 ? (gaBar.issued / gaTotal) * 100 : null
 
-  const renderDetail = (c) => {
+  const renderDetail = (c, share) => {
     const pn = primaryNum(c)
+    // So tien trong hanh trinh: xem duoi 1 TVV thi theo phan cua nguoi
+    // do; xem theo ho so thi tong toan ho so. Ho so chung co them dong
+    // phan chia ben duoi de doi chieu.
+    const amt = share
+      ? { ipSub: Number(share.ipSub) || 0, ipNet: Number(share.ipNet) || 0, ape: Number(share.ape) || 0 }
+      : { ipSub: Number(c.ipSub) || 0, ipNet: Number(c.effectiveIpNet) || 0, ape: Number(c.ape) || 0 }
+    const shares = caseShares(c)
     return (
     <div className="detail-box">
       <div style={{ fontSize: 13.5, marginBottom: 6 }}>
@@ -397,15 +435,24 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
         {pn.secondary ? <> · {pn.secondaryLabel}: <b>{maskSensitive(pn.secondary, canSeeFull)}</b></> : null}
       </div>
       {c.product ? <div className="case-meta" style={{ marginBottom: 6 }}>Sản phẩm: {c.product}</div> : null}
+      {c.shared ? (
+        <div className="case-meta" style={{ marginBottom: 6 }}>
+          Hồ sơ chung {shares.length} TVV chia phí:{' '}
+          {shares.map((s) => {
+            const v = shareCardValue(c, s)
+            return `${s.agName || s.msdl} ${fmtTr(v.value)} tr ${v.label}`
+          }).join(' · ')}
+        </div>
+      ) : null}
       <ul className="journey">
         <li>
           <span className="j-ic">📥</span>
           <span>Nộp — {fmtDateVN(c.proposalDate)}</span>
         </li>
         {c.effectiveStatus === 'PIPELINE' ? (
-          <li className="now"><span className="j-ic">💸</span><span>Chưa lên phí{c.ape ? ` — APE ${fmtTr(c.ape)} tr` : ''}</span></li>
+          <li className="now"><span className="j-ic">💸</span><span>Chưa lên phí{amt.ape ? ` — APE ${fmtTr(amt.ape)} tr` : ''}</span></li>
         ) : (
-          <li><span className="j-ic">💵</span><span>Đã lên phí — IP Sub {fmtTr(c.ipSub)} tr</span></li>
+          <li><span className="j-ic">💵</span><span>Đã lên phí — IP Sub {fmtTr(amt.ipSub)} tr</span></li>
         )}
         {c.effectiveStatus === 'PS' && (
           <li className="now">
@@ -414,7 +461,7 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
           </li>
         )}
         {c.effectiveStatus === 'IF' ? (
-          <li className="now"><span className="j-ic">✅</span><span>Phát hành — {c.firstIssuedDate ? fmtDateVN(c.firstIssuedDate) : 'chưa rõ ngày'} · IP Net {fmtTr(c.effectiveIpNet)} tr</span></li>
+          <li className="now"><span className="j-ic">✅</span><span>Phát hành — {c.firstIssuedDate ? fmtDateVN(c.firstIssuedDate) : 'chưa rõ ngày'} · IP Net {fmtTr(amt.ipNet)} tr</span></li>
         ) : c.effectiveStatus === 'OTHER' ? (
           <li className="off"><span className="j-ic">🚫</span><span>Trạng thái khác{c.status ? `: ${c.status}` : ''} (không tính phát hành)</span></li>
         ) : (
@@ -431,18 +478,24 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
     )
   }
 
-  const renderCard = (c) => {
-    const v = cardValue(c)
+  const renderCard = (c, share) => {
+    const v = share ? shareCardValue(c, share) : cardValue(c)
     const pn = primaryNum(c)
+    const shares = caseShares(c)
+    // Dong "ai": xem theo ho so -> ca hai TVV dung ten; xem duoi 1 TVV
+    // -> nguoi do + ghi chung voi ai.
+    const who = share
+      ? `${share.agName || '—'}${share.unit ? ` · ${share.unit}` : ''}${c.shared ? ` · chung với ${shares.filter((s) => s.msdl !== share.msdl).map((s) => s.agName || s.msdl).join(', ')}` : ''}`
+      : shares.map((s) => `${s.agName || '—'}${s.unit ? ` · ${s.unit}` : ''}`).join(' + ')
     return (
-    <div className={`case-card ${CARD_CLASS[c.effectiveStatus] || 'st-other'}`} key={c.proposalNum}>
-      <div className="case-head" onClick={() => openCase(c)}>
+    <div className={`case-card ${CARD_CLASS[c.effectiveStatus] || 'st-other'}`} key={caseOpenKey(c, share)}>
+      <div className="case-head" onClick={() => openCase(c, share)}>
         <div className="case-main">
           <div className="case-num">
             {maskSensitive(pn.value, canSeeFull)}
           </div>
           {pn.secondary ? <div className="muted" style={{ fontSize: 11.5, fontWeight: 600 }}>{pn.secondaryLabel} {maskSensitive(pn.secondary, canSeeFull)}</div> : null}
-          <div className="case-who">{c.agName || '—'}{c.unit ? ` · ${c.unit}` : ''}</div>
+          <div className="case-who">{who}</div>
           <div className="case-meta">
             Nộp {fmtDateVN(c.proposalDate)}
             {c.effectiveStatus === 'PS' && c.ageDays !== null && c.ageDays !== undefined
@@ -456,7 +509,7 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
           <StatusPill code={c.effectiveStatus} />
         </div>
       </div>
-      {expanded === c.proposalNum ? renderDetail(c) : null}
+      {expanded === caseOpenKey(c, share) ? renderDetail(c, share) : null}
     </div>
     )
   }
@@ -498,7 +551,7 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
         <div className="sr-agent-cases">
           {ownCases.length === 0
             ? <div className="muted">TVV này chưa có hồ sơ nào trong tháng.</div>
-            : ownCases.map(renderCard)}
+            : ownCases.map(({ c, share }) => renderCard(c, share))}
         </div>
       ) : null}
     </div>
@@ -598,13 +651,13 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
           </div>
           {filteredAll.length === 0 && <div className="card empty"><div className="e-ic">🔍</div>Không có hồ sơ nào khớp bộ lọc.</div>}
           {isPendingView
-            ? (<div className="sr-flat-grid">{pendingFlat.map(renderCard)}</div>)
+            ? (<div className="sr-flat-grid">{pendingFlat.map((c) => renderCard(c))}</div>)
             : dayGroups.map((g) => (
               <div className="day-group" key={g.key || 'nodate'}>
                 <div className="day-head">
                   📅 {g.key ? fmtDateVN(g.key) : 'Không rõ ngày nộp'} — {g.items.length} hồ sơ · {fmtTr(g.total)} tr
                 </div>
-                {g.items.map(renderCard)}
+                {g.items.map((c) => renderCard(c))}
               </div>
             ))}
         </>

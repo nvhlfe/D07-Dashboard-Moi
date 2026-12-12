@@ -13,7 +13,7 @@
 // cac man khac (App truyen snaps xuong nhu DoiNgu).
 // ─────────────────────────────────────────────────────────────
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { buildCases, groupValue } from '../lib/cases'
+import { buildCases, caseShares, shareValue } from '../lib/cases'
 import { buildTeam, flattenAgents } from '../lib/team'
 import { agentBadges, submissionDaysByAgent, topMsdlSet } from '../lib/badges'
 import { uploadAvatar } from '../lib/store'
@@ -48,12 +48,19 @@ const segKey = (agSeg) => {
 }
 const AVATAR_CLASS = { diamond: 'bv-av-dia', platinum: 'bv-av-pla', gold: 'bv-av-gold', other: 'bv-av-oth' }
 
-// Gia tri + nhan tien tren the ho so cua CHINH MINH — khop groupValue:
-// IF = IP Net (phat hanh rong); PS/Pipeline = APE neu co, khong thi IP Sub.
-const caseValue = (c) => {
-  if (c.effectiveStatus === 'IF') return { value: groupValue(c), label: 'IP Net' }
+// Gia tri + nhan tien tren the ho so cua CHINH MINH — theo PHAN cua
+// minh trong ho so (shareValue; ho so chung 2 TVV chi tinh phan cua
+// minh, 12/12/2026): IF = IP Net phan minh; PS/Pipeline = APE phan
+// minh neu co, khong thi IP Sub phan minh.
+const caseValue = (c, viewerMsdl) => {
+  const share = caseShares(c).find(
+    (s) => String(s.msdl || '').trim().toUpperCase() === viewerMsdl,
+  ) || caseShares(c)[0]
+  if (c.effectiveStatus === 'IF') return { value: shareValue(c, share), label: 'IP Net' }
   const ape = Number(c.ape) || 0
-  return ape > 0 ? { value: ape, label: 'APE' } : { value: Number(c.ipSub) || 0, label: 'IP Sub' }
+  return ape > 0
+    ? { value: shareValue(c, share), label: 'APE' }
+    : { value: Number(share?.ipSub) || 0, label: 'IP Sub' }
 }
 const PILL_CLASS = { IF: 'pill-if', PS: 'pill-ps', PIPELINE: 'pill-pipe' }
 const CARD_CLASS = { IF: 'st-if', PS: 'st-ps', PIPELINE: 'st-pipe' }
@@ -196,7 +203,11 @@ export default function CaNhan({ snaps, loading, remoteSettled = true, user, pro
     const rawAgent = agentsObj[viewerMsdl]
       || Object.values(agentsObj).find((a) => String(a.msdl || '').trim().toUpperCase() === viewerMsdl)
       || null
-    const myCases = cases.filter((c) => String(c.msdl || '').trim().toUpperCase() === viewerMsdl)
+    // Ho so chung 2 TVV: ca hai nguoi dung ten deu thay ho so o muc
+    // cua minh (tien hien theo phan cua minh — xem caseValue).
+    const myCases = cases.filter((c) => caseShares(c).some(
+      (s) => String(s.msdl || '').trim().toUpperCase() === viewerMsdl,
+    ))
     // Phat hanh + Chua len phi: moi nhat truoc (theo ngay nop, khong co
     // ngay xep cuoi). Pending: cho lau nhat truoc (can xu ly truoc).
     const byDateDesc = (x, y) => String(y.proposalDate || '').localeCompare(String(x.proposalDate || ''))
@@ -252,7 +263,10 @@ export default function CaNhan({ snaps, loading, remoteSettled = true, user, pro
   const sk = segKey(agSeg)
 
   const renderCase = (c) => {
-    const v = caseValue(c)
+    const v = caseValue(c, viewerMsdl)
+    const others = c.shared
+      ? caseShares(c).filter((s) => String(s.msdl || '').trim().toUpperCase() !== viewerMsdl)
+      : []
     const st = c.effectiveStatus
     return (
       <div className={`case-card ${CARD_CLASS[st] || ''}`} key={c.proposalNum}>
@@ -263,6 +277,7 @@ export default function CaNhan({ snaps, loading, remoteSettled = true, user, pro
               {c.policyNum ? 'Số HĐ' : 'HSYC'}{c.policyNum && c.proposalNum ? ` · HSYC ${c.proposalNum}` : ''}
             </div>
             <div className="case-meta">
+              {others.length ? <>Hồ sơ chung với {others.map((s) => s.agName || s.msdl).join(', ')} · </> : null}
               {c.poName ? <>KH {c.poName} · </> : null}
               {c.product ? <>{c.product} · </> : null}
               Nộp {fmtDateVN(c.proposalDate)}

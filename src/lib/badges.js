@@ -18,6 +18,7 @@
 // Don vi: trieu dong.
 // ─────────────────────────────────────────────────────────────
 import { rankAgents } from './team.js'
+import { caseShares } from './cases.js'
 
 const num = (v) => {
   const n = Number(v)
@@ -43,11 +44,15 @@ export const STREAK_DAYS = 3
 export function submissionDaysByAgent(cases) {
   const map = new Map()
   for (const c of cases || []) {
-    const key = up(c && c.msdl)
     const day = String((c && c.proposalDate) || '')
-    if (!key || !/^\d{4}-\d{2}-\d{2}$/.test(day)) continue
-    if (!map.has(key)) map.set(key, new Set())
-    map.get(key).add(day)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue
+    // Ho so chung 2 TVV: ngay nop tinh cho ca hai nguoi dung ten.
+    for (const s of caseShares(c)) {
+      const key = up(s && s.msdl)
+      if (!key) continue
+      if (!map.has(key)) map.set(key, new Set())
+      map.get(key).add(day)
+    }
   }
   return map
 }
