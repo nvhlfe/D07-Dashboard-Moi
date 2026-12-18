@@ -7,6 +7,7 @@
 export const EMBEDDED_FIREBASE_CONFIG = {
   "apiKey": "AIzaSyASY63DlWIkvjybM1enPIpdZkxXJjrStQA",
   "authDomain": "d07-sales-dashboard.firebaseapp.com",
+  "databaseURL": "https://d07-sales-dashboard-default-rtdb.asia-southeast1.firebasedatabase.app",
   "projectId": "d07-sales-dashboard",
   "storageBucket": "d07-sales-dashboard.firebasestorage.app",
   "messagingSenderId": "820808715064",

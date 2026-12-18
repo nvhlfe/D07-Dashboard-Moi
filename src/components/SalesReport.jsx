@@ -33,9 +33,11 @@
 // CHIP LOC THEO NHOM PE (hang HIEN TAI) o che do Theo TVV — chi la bo
 // loc phan loai TVV, phan PHAN TICH PE van o Tinh Anh, khong quay lai.
 // ─────────────────────────────────────────────────────────────
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { analyzeSoSanLuong, maskSensitive, prevYearMonth } from '../lib/analyze'
 import { buildCases, caseShares, groupValue, shareValue, summarizeCases, STATUS_LABELS } from '../lib/cases'
+import { mapReportsDoc } from '../lib/salesReportOld'
+import { fetchReportsDoc } from '../lib/store'
 import { issuedOf } from '../lib/team'
 import { segToTier, tierById } from '../lib/pe'
 import { isSuperAdmin } from '../lib/firebaseConfig'
@@ -50,6 +52,14 @@ const fmtDateVN = (iso) => {
   if (!iso) return '—'
   const p = String(iso).split('-')
   return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : String(iso)
+}
+// updatedAt cua doc reports (ISO) -> "18/12/2026 21:49" gio may nguoi xem.
+const fmtDateTimeVN = (iso) => {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return String(iso)
+  const p = (n) => String(n).padStart(2, '0')
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 const PILL_CLASS = { IF: 'pill-if', PS: 'pill-ps', PIPELINE: 'pill-pipe', OTHER: 'pill-other' }
 const CARD_CLASS = { IF: 'st-if', PS: 'st-ps', PIPELINE: 'st-pipe', OTHER: 'st-other' }
@@ -95,6 +105,8 @@ const cardValue = (c) => {
   const ipSub = Number(c.ipSub) || 0
   const ipNet = Number(c.ipNet) || 0
   const ape = Number(c.ape) || 0
+  // Ho so tu Sales Report ban cu: 1 con so phi duy nhat -> nhan "Phi".
+  if (c.sourceOld) return { value: Number(c.feeTr) || 0, label: 'Phí' }
   switch (c.effectiveStatus) {
     case 'IF': return { value: Number(c.effectiveIpNet) || 0, label: 'IP Net' }
     case 'PS': return { value: ipSub, label: 'IP Sub' }
@@ -106,6 +118,7 @@ const cardValue = (c) => {
 // Gia tri tren the khi xem duoi 1 TVV cu the (che do Theo TVV): dung
 // PHAN tien cua TVV do trong ho so chung, nhan tien nhu cardValue.
 const shareCardValue = (c, s) => {
+  if (c.sourceOld) return { value: Number(s.ape) || 0, label: 'Phí' }
   switch (c.effectiveStatus) {
     case 'IF': return { value: Number(s.ipNet) || 0, label: 'IP Net' }
     case 'PS': return { value: Number(s.ipSub) || 0, label: 'IP Sub' }
@@ -171,6 +184,24 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
     ? selectedMonth
     : (months.length ? months[months.length - 1] : null)
 
+  // ── Lien ket Sales Report ban CU (18/12/2026): uu tien doc
+  // reports/{yyyy-m} (quet prudaily ghi, chi-doc) cho thang dang xem;
+  // thang khong co doc / khong doc duoc -> fallback suy tu Daily nhu cu.
+  // Tab nay chi hien khi duoc cap quyen (canViewSalesReport o App) nen
+  // viec doc reports cung nam sau cong quyen do.
+  const [reportsState, setReportsState] = useState(null)
+  useEffect(() => {
+    if (!effMonth || !user) { setReportsState(null); return undefined }
+    let cancelled = false
+    const [y, m] = effMonth.split('-').map(Number)
+    fetchReportsDoc(y, m).then((r) => {
+      if (!cancelled) setReportsState({ ym: effMonth, doc: r.doc || null, error: r.error || null })
+    }).catch(() => {
+      if (!cancelled) setReportsState({ ym: effMonth, doc: null, error: 'remote-error' })
+    })
+    return () => { cancelled = true }
+  }, [effMonth, user])
+
   const handleSelectMonth = (ym) => {
     setSelectedMonth(ym)
     setExpanded(null)
@@ -193,7 +224,15 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
     const p2 = (n) => String(n).padStart(2, '0')
     const prevDocs = (snaps || []).filter((s) => s.id.startsWith(`${pm.year}-${p2(pm.month)}-`))
     const analysis = analyzeSoSanLuong(monthSnaps, prevDocs, { year, month })
-    const cases = buildCases(snap)
+    // Nguon ho so: reports ban cu neu doc duoc doc cua dung thang dang
+    // xem; con lai suy tu Daily (buildCases) nhu truoc. Phan phan loai
+    // TVV (hang PE / Active / dai tom tat) van lay tu Daily.
+    const reportsReady = reportsState && reportsState.ym === effMonth ? reportsState : null
+    const reportsMapped = reportsReady?.doc
+      ? mapReportsDoc(reportsReady.doc, { year, month })
+      : null
+    const source = reportsMapped ? 'reports' : 'daily'
+    const cases = reportsMapped ? reportsMapped.cases : buildCases(snap)
     const summary = summarizeCases(cases)
     // Unit cua ca hai TVV dung ten ho so chung deu vao bo loc.
     const unitList = [...new Set(cases.flatMap((c) => caseShares(c).map((s) => s.unit)).filter(Boolean))].sort()
@@ -236,10 +275,20 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
     }
     // IP phat hanh THEO DONG (issuedRow — cung dinh nghia homeKpi /
     // Bang Vang): tong ipNet cac dong Proposal trang thai IF theo MSDL.
+    // Nguon reports ban cu: tong phi phan da phat hanh (PH) theo MSDL,
+    // khop dung danh sach ho so dang hien.
     const propRows = snap.data?.proposalRows
     const hasPropRows = Array.isArray(propRows)
     const issuedByMsdl = new Map()
-    if (hasPropRows) {
+    if (source === 'reports') {
+      for (const c of cases) {
+        if (c.effectiveStatus !== 'IF') continue
+        for (const s of caseShares(c)) {
+          const k = String(s.msdl || '')
+          if (k) issuedByMsdl.set(k, (issuedByMsdl.get(k) || 0) + (Number(s.ipNet) || 0))
+        }
+      }
+    } else if (hasPropRows) {
       for (const p of propRows) {
         if (p.statusGroup !== 'IF') continue
         const k = String(p.msdl || '')
@@ -281,9 +330,12 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
     }
     return {
       year, month, snap, analysis, cases, summary, unitList, gaBar,
-      agentRows, strip,
+      agentRows, strip, source,
+      reportsTotals: reportsMapped ? reportsMapped.totals : null,
+      reportsUpdatedAt: reportsMapped ? reportsMapped.updatedAt : null,
+      reportsError: reportsReady ? reportsReady.error : null,
     }
-  }, [snaps, effMonth])
+  }, [snaps, effMonth, reportsState])
 
   if (loading) {
     return <div className="card empty"><div className="e-ic">⏳</div>Đang tải dữ liệu…</div>
@@ -334,8 +386,9 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
     )
   }
 
-  const { year, month, snap, analysis, cases, summary, unitList, gaBar, agentRows, strip } = view
+  const { year, month, snap, analysis, cases, summary, unitList, gaBar, agentRows, strip, source, reportsTotals, reportsUpdatedAt, reportsError } = view
   const t = analysis.totals
+  const fromReports = source === 'reports'
 
   // Khoa mo chi tiet: ho so chung hien duoi ca hai TVV o che do Theo
   // TVV nen khoa gom ca MSDL cua phan dang xem.
@@ -450,18 +503,20 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
           <span>Nộp — {fmtDateVN(c.proposalDate)}</span>
         </li>
         {c.effectiveStatus === 'PIPELINE' ? (
-          <li className="now"><span className="j-ic">💸</span><span>Chưa lên phí{amt.ape ? ` — APE ${fmtTr(amt.ape)} tr` : ''}</span></li>
+          <li className="now"><span className="j-ic">💸</span><span>{c.sourceOld ? `Chưa có phí (CF)${amt.ape ? ` — Phí ${fmtTr(amt.ape)} tr` : ''}` : `Chưa lên phí${amt.ape ? ` — APE ${fmtTr(amt.ape)} tr` : ''}`}</span></li>
         ) : (
-          <li><span className="j-ic">💵</span><span>Đã lên phí — IP Sub {fmtTr(amt.ipSub)} tr</span></li>
+          <li><span className="j-ic">💵</span><span>{c.sourceOld ? `Có phí — Phí ${fmtTr(amt.ipSub)} tr` : `Đã lên phí — IP Sub ${fmtTr(amt.ipSub)} tr`}</span></li>
         )}
         {c.effectiveStatus === 'PS' && (
           <li className="now">
             <span className="j-ic">⏳</span>
-            <span>Pending{c.ageDays !== null && c.ageDays !== undefined ? ` — đã chờ ${c.ageDays} ngày` : ''}{c.ageBucket ? ` (nhóm ${c.ageBucket} ngày)` : ''}</span>
+            <span>{c.sourceOld ? 'Chờ phát hành (CP)' : 'Pending'}{c.ageDays !== null && c.ageDays !== undefined ? ` — đã chờ ${c.ageDays} ngày` : ''}{c.ageBucket ? ` (nhóm ${c.ageBucket} ngày)` : ''}</span>
           </li>
         )}
         {c.effectiveStatus === 'IF' ? (
-          <li className="now"><span className="j-ic">✅</span><span>Phát hành — {c.firstIssuedDate ? fmtDateVN(c.firstIssuedDate) : 'chưa rõ ngày'} · IP Net {fmtTr(amt.ipNet)} tr</span></li>
+          <li className="now"><span className="j-ic">✅</span><span>{c.sourceOld
+            ? `Phát hành (PH) · Phí ${fmtTr(amt.ipNet)} tr`
+            : `Phát hành — ${c.firstIssuedDate ? fmtDateVN(c.firstIssuedDate) : 'chưa rõ ngày'} · IP Net ${fmtTr(amt.ipNet)} tr`}</span></li>
         ) : c.effectiveStatus === 'OTHER' ? (
           <li className="off"><span className="j-ic">🚫</span><span>Trạng thái khác{c.status ? `: ${c.status}` : ''} (không tính phát hành)</span></li>
         ) : (
@@ -539,7 +594,7 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
         </span>
         <span className="sr-agent-issued">
           <span className="sr-agent-issued-num">{fmtTr(r.issued)} tr</span>
-          <span className="sr-agent-issued-label">IP phát hành</span>
+          <span className="sr-agent-issued-label">{fromReports ? 'Phí phát hành' : 'IP phát hành'}</span>
         </span>
       </button>
       <div className="sr-agent-counts">
@@ -563,10 +618,18 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
       {/* ── Tom tat thang ── */}
       <div className="card">
         <h2>📋 Sales Report — tháng {month}/{year}</h2>
-        <div style={{ fontSize: 14 }}>
-          Phát hành ròng: <b>{fmtInt(t.netN)} HĐ · {fmtTr(t.netIp)} tr</b>
-          <span className="muted"> (gộp {fmtInt(t.issN)} HĐ − CF liên tháng {fmtInt(t.cfN)})</span>
-        </div>
+        {fromReports ? (
+          <div style={{ fontSize: 14 }}>
+            Tổng phí: <b>{fmtTr(reportsTotals.totalFeeTr)} tr</b>
+            {' · '}Phát hành <b>{fmtInt(reportsTotals.issuedCases)} HĐ · {fmtTr(reportsTotals.issuedFeeTr)} tr</b>
+            <span className="muted"> · chờ {fmtInt(reportsTotals.waitingRows)} dòng ({fmtInt(reportsTotals.cpRows)} CP + {fmtInt(reportsTotals.cfRows)} CF)</span>
+          </div>
+        ) : (
+          <div style={{ fontSize: 14 }}>
+            Phát hành ròng: <b>{fmtInt(t.netN)} HĐ · {fmtTr(t.netIp)} tr</b>
+            <span className="muted"> (gộp {fmtInt(t.issN)} HĐ − CF liên tháng {fmtInt(t.cfN)})</span>
+          </div>
+        )}
         <div style={{ fontSize: 14, marginTop: 4 }}>
           Tổng hồ sơ đang theo dõi: <b>{fmtInt(summary.total)}</b>
           {' · '}Phát hành <b>{fmtInt(summary.byStatus.IF.n)}</b>
@@ -590,7 +653,13 @@ export default function SalesReport({ snaps, loading, remoteSettled = true, onNe
           {gaBar.other > 0 ? <span className="muted"> · Khác {fmtTr(gaBar.other)} tr (không tính vào thanh)</span> : null}
         </div>
 
-        <div className="muted" style={{ marginTop: 6 }}>Dữ liệu đến {fmtDateVN(snap.id)}</div>
+        <div className="muted" style={{ marginTop: 6 }}>
+          {fromReports
+            ? <>Đồng bộ từ Sales Report bản cũ · cập nhật {fmtDateTimeVN(reportsUpdatedAt)}</>
+            : reportsError
+              ? <>Chưa đọc được Sales Report bản cũ — đang hiện số từ Daily Sales · dữ liệu đến {fmtDateVN(snap.id)}</>
+              : <>Nguồn: Daily Sales · dữ liệu đến {fmtDateVN(snap.id)}</>}
+        </div>
         {pickerMonths.length > 1 && (
           <div className="field" style={{ marginTop: 10, marginBottom: 0 }}>
             <label>Tháng xem</label>

@@ -15,7 +15,7 @@
 import React, { useRef, useState } from 'react'
 import { parseArrayBuffer, inferDateFromFileName } from '../lib/parseDaily'
 import {
-  saveLocalSnapshot, saveDailyToFirestore, addHistory, loadHistory,
+  saveLocalSnapshot, saveDailyToFirestore, publishDailyTop, addHistory, loadHistory,
   getTarget, setTarget, getFbOverride, setFbConfig, clearFbConfig, parseFirebaseConfigPaste,
 } from '../lib/store'
 
@@ -162,6 +162,13 @@ export default function NapDuLieu({ onSaved, user, snaps }) {
       let fbNote = ''
       if (remote.ok) {
         fbNote = ' ☁️ Đã đồng bộ lên mây — các thiết bị khác đăng nhập là thấy.'
+        // Lien ket 2 dashboard (18/12/2026): nap Daily o ban MOI cung cap
+        // nhat TOP 60 o Tong Quan ban CU (RTDB daily_top) — Lan chi nap
+        // 1 lan. Best-effort nhu ban cu: loi o day khong hong viec luu chinh.
+        const top = await publishDailyTop(dataDate, parsed.agents)
+        if (top.published) fbNote += ' TOP 60 bản cũ đã cập nhật.'
+        else if (top.reason === 'older') fbNote += ` TOP 60 bản cũ giữ số ngày ${top.date}.`
+        else fbNote += ' Chưa cập nhật được TOP 60 bản cũ.'
       } else if (!user) {
         fbNote = ' ⚠️ Đã lưu trên máy này — đăng nhập để đồng bộ lên mây cho các thiết bị khác.'
       } else {

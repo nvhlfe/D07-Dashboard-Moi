@@ -10,7 +10,10 @@
 import { initializeApp, getApps } from 'firebase/app'
 import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, setDoc, getDoc, getDocs, addDoc, updateDoc, deleteDoc, query, orderBy } from 'firebase/firestore'
 import { getStorage, ref as storageRef, uploadBytes, getDownloadURL, deleteObject, getBlob, listAll } from 'firebase/storage'
+import { getDatabase, ref as rtdbRef, get as rtdbGet, set as rtdbSet } from 'firebase/database'
 import { resolveFirebaseConfig } from './firebaseConfig'
+import { reportsDocIds } from './salesReportOld.js'
+import { buildDailyTopSnapshot, dailyTopMonthKey } from './dailyTop.js'
 import { pruneSnapshots, journeyMonthYms, prevMonthYm, monthProbeDays, probeDaysBack, shiftYmd, localTodayYmd, LOCAL_CACHE_BUDGET } from './snapCache.js'
 
 export const SNAP_KEY = 'd07moi_snapshots'
@@ -192,6 +195,53 @@ export async function saveDailyToFirestore(ymd, payload, updatedBy = null) {
   } catch (e) {
     console.warn('[store] saveDailyToFirestore:', e)
     return { ok: false, reason: e?.code || 'remote-error' }
+  }
+}
+
+/**
+ * Doc Sales Report BAN CU cua thang: reports/{yyyy-m} (thang khong pad 0),
+ * fallback key cu reports/{m}. CHI-DOC — tuyet doi khong ghi nguoc vao
+ * reports (quet prudaily + ban cu la noi ghi duy nhat).
+ * Tra { doc, sourceKey } khi co doc; { doc: null } khi thang chua co;
+ * { doc: null, error } khi khong doc duoc (vd chua dang nhap / Rules chan)
+ * de UI phan biet "chua co" voi "khong co quyen" ma fallback Daily.
+ */
+export async function fetchReportsDoc(year, month) {
+  const fs = getFirebaseFs()
+  if (!fs) return { doc: null, error: 'no-config' }
+  try {
+    for (const id of reportsDocIds(year, month)) {
+      const snap = await getDoc(doc(fs, 'reports', id))
+      if (snap.exists()) return { doc: snap.data(), sourceKey: id }
+    }
+    return { doc: null }
+  } catch (e) {
+    console.warn('[store] fetchReportsDoc:', e)
+    return { doc: null, error: e?.code || 'remote-error' }
+  }
+}
+
+/**
+ * Day snapshot gon len RTDB ga_d07/daily_top/{yyyy-m} cho TOP 60 o Tong
+ * Quan cua dashboard CU — cung co che publishDailyTop ban cu: chi ghi
+ * khi ngay nap >= ngay dang luu (nhap bu file cu khong de so moi hon).
+ * Best-effort: loi o day khong lam hong viec luu Daily chinh.
+ * Tra { published, date?, reason? }.
+ */
+export async function publishDailyTop(ymd, agents) {
+  const app = getFirebaseApp()
+  const cfg = getFbConfig()
+  if (!app || !cfg?.databaseURL) return { published: false, reason: 'no-database-url' }
+  try {
+    const node = rtdbRef(getDatabase(app), `ga_d07/daily_top/${dailyTopMonthKey(ymd)}`)
+    const existing = await rtdbGet(node)
+    const curDate = existing.exists() ? existing.val()?.date : null
+    if (curDate && curDate > ymd) return { published: false, reason: 'older', date: curDate }
+    await rtdbSet(node, buildDailyTopSnapshot(ymd, agents))
+    return { published: true, date: ymd }
+  } catch (e) {
+    console.warn('[store] publishDailyTop:', e)
+    return { published: false, reason: e?.code || 'remote-error' }
   }
 }
 
