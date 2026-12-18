@@ -6,7 +6,7 @@
 // Tai khoan: dang nhap Firebase Auth; Admin chinh (admin@prud07.top) xem so ho
 // so DAY DU o Sales Report, thanh vien thuong bi che con 2 so cuoi.
 // Ho so ca nhan (ten hien thi + ma TVV) luu user_profiles/{uid} + cache may.
-// Thu vien 📌 Memo · Thi dua · Tai lieu (Firestore `memos` + Firebase
+// Thu vien 📌 Memo · Tai lieu (Firestore `memos` + Firebase
 // Storage) mo tu nut "📌 Memo" tren header, thay vung noi dung tab khi mo.
 // ─────────────────────────────────────────────────────────────
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -14,7 +14,6 @@ import HomNay from './components/HomNay.jsx'
 import NapDuLieu from './components/NapDuLieu.jsx'
 import SalesReport from './components/SalesReport.jsx'
 import DoiNgu from './components/DoiNgu.jsx'
-import ThiDua from './components/ThiDua.jsx'
 import MemoThuVien from './components/MemoThuVien.jsx'
 import CaNhan from './components/CaNhan.jsx'
 import ChatbotSP from './components/ChatbotSP.jsx'
@@ -52,7 +51,6 @@ const NAV = [
   { id: 'home', label: 'Trang Chủ', icon: '🏠' },
   { id: 'sales', label: 'Sales Report', icon: '📋' },
   { id: 'team', label: 'Tinh Anh', icon: '👥' },
-  { id: 'races', label: 'Thi Đua', icon: '🏆' },
   { id: 'me', label: 'Của tôi', icon: '👤' },
   { id: 'memo', label: 'Memo', icon: '📌' },
   { id: 'chatbot', label: 'Chatbot SP', icon: '🤖' },
@@ -437,10 +435,6 @@ export default function App() {
                 onNeedMonth={ensureMonth}
                 user={user} profile={profile}
                 onOpenLogin={() => { setLoginErr(''); setShowLogin(true) }} />
-            )}
-            {tab === 'races' && (
-              <ThiDua snaps={snaps} loading={loading} remoteSettled={remoteSettled} onNeedMonth={ensureMonth}
-                user={user} profile={profile} isSuperAdmin={superAdmin} />
             )}
             {tab === 'sales' && (canSR ? (
               <SalesReport snaps={snaps} loading={loading} remoteSettled={remoteSettled} onNeedMonth={ensureMonth} onGoNap={() => setTab('nap')} user={user} />

@@ -562,17 +562,17 @@ assert.ok(homNay.includes('const viewSnap = useMemo'), 'HomNay: phan so lieu tin
 assert.ok(homNay.includes('heroDaysLeft'), 'HomNay: hero countdown tinh theo THOI GIAN THUC (heroDaysLeft) — khong doi theo thang dang xem')
 assert.ok(homNay.includes('todayPendingOld'), 'HomNay: canh bao pending qua 7 ngay tinh tu snapshot moi nhat toan cuc (todayPendingOld) — khong doi theo thang dang xem')
 assert.ok(app.includes('onNeedMonth={ensureMonth}'), 'App.jsx: phai truyen onNeedMonth={ensureMonth} xuong HomNay (va cac man lazy khac)')
-// (B) Tab Thi Dua
-assert.ok(app.includes("id: 'races', label: 'Thi Đua'"), "App.jsx: NAV phai co tab { id: 'races', label: 'Thi Đua' }")
-assert.ok(
-  app.indexOf("id: 'team'") < app.indexOf("id: 'races'") && app.indexOf("id: 'races'") < app.indexOf("id: 'memo'"),
-  'App.jsx: tab Thi Dua nam SAU Tinh Anh (team) va TRUOC Memo',
-)
-assert.ok(app.includes("tab === 'races'") && app.includes('<ThiDua'), 'App.jsx: phai render <ThiDua> khi tab === races')
+// (B) Tab Thi Dua — DA BO khoi giao dien 18/12/2026 (Lan: cap nhat
+// khong kip, bo tab cho do roi). File ThiDua.jsx + cac lib thi dua
+// GIU NGUYEN trong repo de sau nay mo lai; App.jsx khong con dieu
+// huong/render tab nay nua.
+assert.ok(!app.includes("id: 'races'"), "App.jsx: NAV KHONG con tab Thi Dua (id: 'races') — da bo 18/12/2026")
+assert.ok(!app.includes("tab === 'races'") && !app.includes('<ThiDua'), 'App.jsx: KHONG con render <ThiDua> (tab Thi Dua da bo 18/12/2026)')
+assert.ok(!app.includes("from './components/ThiDua.jsx'"), 'App.jsx: KHONG con import ThiDua.jsx')
 assert.ok(existsSync(new URL('../src/lib/races.js', import.meta.url)), 'lib/races.js: van ton tai (lib tu tinh — ThiDua dung lai raceKickoff tu 25/11/2026)')
 assert.ok(existsSync(new URL('../src/components/ThiDua.jsx', import.meta.url)), 'components/ThiDua.jsx: phai ton tai')
 assert.ok(thiDua.includes('Đã đạt'), 'ThiDua: phai co danh sach DA DAT vinh danh cong khai')
-console.log('Trang Chu: chon thang xem lai (so lieu theo thang chon; hero/canh bao/ban tin giu "hom nay"); Thi Dua: tab rieng sau Tinh Anh (kien truc khoa o section 25/11 ben duoi)')
+console.log('Trang Chu: chon thang xem lai (so lieu theo thang chon; hero/canh bao/ban tin giu "hom nay"); Thi Dua: DA BO tab khoi App.jsx 18/12/2026, file component + lib giu nguyen (kien truc khoa o section 25/11 ben duoi)')
 
 // ── Dot 20/11/2026 (Lan gui file Excel Memo_18.11.xlsx): ca 3 the
 // Thi Dua tung chuyen sang BANG THEO DOI CHINH THUC cua cong ty.
